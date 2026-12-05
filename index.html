@@ -43,6 +43,17 @@
   #btn-pull  { right:92px;  bottom:100px; }
   #btn-act   { right:53px;  bottom:178px; }
   .hidden { display:none !important; }
+  /* ---------- landscape only (same scheme as Backtrack) ----------
+     Portrait shows a rotate notice and nothing else; no portrait layout. */
+  #rotate-notice { position:fixed; inset:0; z-index:50; display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:14px; background:#05070d; text-align:center; padding:24px; }
+  #rotate-notice .ric { font-size:52px; color:#c9a94e; animation:rotpulse 1.8s ease-in-out infinite; }
+  @keyframes rotpulse { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(90deg)} }
+  #rotate-notice .rt { font-size:19px; letter-spacing:3px; color:#e8eefb; }
+  #rotate-notice .rs { font-size:12.5px; color:#7787a5; letter-spacing:1px; line-height:1.8; }
+  @media (orientation: portrait) {
+    #rotate-notice { display:flex; }
+  }
 </style>
 </head>
 <body>
@@ -58,7 +69,13 @@
     <button id="btn-sound">サウンド： ON</button>
     <button id="btn-del">セーブを消す</button>
   </div>
-  <div class="ver">KINESIA v0.1</div>
+  <div class="ver">KINESIA v0.1.1</div>
+</div>
+
+<div id="rotate-notice">
+  <div class="ric">⟳</div>
+  <div class="rt">横向きでプレイしてください</div>
+  <div class="rs">このゲームは横画面専用です。<br>端末を横向きにすると始まります。</div>
 </div>
 
 <button id="btn-mute" class="hidden" style="position:fixed;top:10px;right:12px;z-index:8;padding:8px 14px;background:rgba(16,24,52,.75);color:#e8e4d8;border:1px solid #c9a94e;border-radius:8px;font-size:13px;cursor:pointer;">♪ ON</button>
@@ -75,7 +92,7 @@
 
 <script>
 "use strict";
-/* ================= KINESIA prototype v0.1 ================= */
+/* ================= KINESIA prototype v0.1.1 ================= */
 const TILE = 48;
 const WORLD_W = 64 * TILE, WORLD_H = 18 * TILE;
 const RANGE = 192;               // 念力の射程: 身長(約77px)の約2.5倍 = 4タイル相当
@@ -143,7 +160,7 @@ resetCrates();
 
 const player = { x:200, y:596, w:34, h:76, vx:0, vy:0, face:1, hp:5,
   onGround:false, coyote:0, jbuf:0, iframes:0, swing:0, swingHitDone:false,
-  walkPhase:0, jumpCut:false };
+  walkTime:0, jumpCut:false };
 const SPAWN = {x:200, y:596};
 
 const guard = { x:2600, y:644, w:40, h:76, vx:-40, face:-1, alive:true,
@@ -302,8 +319,6 @@ function updatePlayer(dt){
     }
   }
   if(p.iframes>0) p.iframes-=dt;
-  // walk anim phase
-  if(p.onGround && Math.abs(p.vx)>25) p.walkPhase += dt*(5+Math.abs(p.vx)*0.028);
   // enemy contact damage
   if(guard.alive && p.iframes<=0 && overlap(p,guard)){
     p.hp-=1; p.iframes=1.0;
@@ -509,6 +524,9 @@ function loop(ts){
   G.time+=dt;
   const sub=Math.max(1, Math.ceil(dt/(1/120))), sdt=dt/sub;
   for(let i=0;i<sub;i++){ updatePlayer(sdt); updateCrates(sdt); updateGuard(sdt); }
+  // walk cycle is driven by render-loop time, never by physics substeps:
+  // A -> stand -> B -> stand, 125ms per frame (see drawPlayer)
+  if(player.onGround && Math.abs(player.vx)>25) player.walkTime += dt; else player.walkTime = 0;
   updateCamera(dt);
   for(const pt of particles){ pt.t+=dt; pt.x+=pt.vx*dt; pt.y+=pt.vy*dt; pt.vy+=300*dt; }
   particles=particles.filter(p=>p.t<p.life);
@@ -689,11 +707,47 @@ function drawGuard(){
   ctx.fillStyle="#dfe6f2"; ctx.font="11px sans-serif"; ctx.textAlign="center";
   ctx.fillText("石番兵", g.x+g.w/2, g.y-6); ctx.textAlign="left";
 }
+/* Walk cycle (v0.1.1 fix): time-based, driven from the render loop.
+   A -> stand -> B -> stand at 125ms per frame, so each gait extreme is
+   held long enough to read as a step (~8 switches/sec, not a tremble).
+   The old code advanced the phase inside the 120Hz physics substeps at
+   up to ~12.4 phase-steps/sec and flipped A/B directly, which measured
+   at 50-75ms holds / ~15.6 switches/sec on device. */
+const WALK_CYCLE = ["A", "stand", "B", "stand"];
+const WALK_FRAME_SEC = 0.125;
+let curFrameId = "stand";
+/* Each source PNG was cropped to its own bbox, so the figure's feet sit at
+   a different fraction of the image width per frame (stand .611, A .670,
+   B .701). Drawing every frame centred on its own box shifted the figure
+   sideways at every swap. feetOff() measures the feet-band centre of the
+   loaded image once, and drawPlayer aligns all frames on it. */
+function feetOff(img){
+  if(img._feetOff !== undefined) return img._feetOff;
+  let off = 0;
+  try{
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let y0 = 1e9, y1 = -1;
+    for(let y=0; y<c.height; y++) for(let x=0; x<c.width; x++)
+      if(d[(y*c.width+x)*4+3] > 128){ if(y<y0) y0=y; if(y>y1) y1=y; }
+    const bandTop = Math.floor(y1 - (y1-y0)*0.18);
+    let bx0 = 1e9, bx1 = -1;
+    for(let y=bandTop; y<=y1; y++) for(let x=0; x<c.width; x++)
+      if(d[(y*c.width+x)*4+3] > 128){ if(x<bx0) bx0=x; if(x>bx1) bx1=x; }
+    if(bx1 >= 0) off = ((bx0+bx1)/2)/c.width - 0.5;
+  }catch(e){}
+  img._feetOff = off;
+  return off;
+}
 function drawPlayer(){
   const p=player;
-  let img = IMG.stand;
-  if(!p.onGround) img = IMG.A;
-  else if(Math.abs(p.vx)>25) img = (Math.floor(p.walkPhase)%2===0)? IMG.A : IMG.B;
+  let id = "stand";
+  if(!p.onGround) id = "A";
+  else if(Math.abs(p.vx)>25) id = WALK_CYCLE[Math.floor(p.walkTime / WALK_FRAME_SEC) % 4];
+  curFrameId = id;
+  const img = IMG[id];
   const DH=104;
   if(img && img.complete && img.naturalWidth){
     const dw = DH * img.naturalWidth / img.naturalHeight;
@@ -702,7 +756,7 @@ function drawPlayer(){
     ctx.translate(cx, feet);
     if(p.face<0) ctx.scale(-1,1);
     if(p.iframes>0 && Math.floor(G.time*14)%2===0) ctx.globalAlpha=0.45;
-    ctx.drawImage(img, -dw/2, -DH, dw, DH);
+    ctx.drawImage(img, -dw/2 - feetOff(img)*dw, -DH, dw, DH);
     ctx.restore(); ctx.globalAlpha=1;
   } else {
     ctx.fillStyle="#e8e4d8"; ctx.fillRect(p.x,p.y,p.w,p.h);
@@ -742,7 +796,7 @@ function drawHUD(){
     ctx.fillText("念動力： プル／プッシュ", 24, 61);
   }
   ctx.fillStyle="rgba(232,228,216,0.85)"; ctx.font="12px sans-serif"; ctx.textAlign="right";
-  ctx.fillText("KINESIA v0.1", 946, 524); ctx.textAlign="left";
+  ctx.fillText("KINESIA v0.1.1", 946, 524); ctx.textAlign="left";
   // toast
   if(G.toastT>0 && G.toast){
     ctx.font="16px sans-serif";
@@ -767,6 +821,8 @@ window.KINESIA = {
       target: tkTarget? tkTarget.id : null,
       crates: cs, saveExists: hasSave(),
       draw:{ spriteH:104, hitboxH:player.h, ratio:+(104/player.h).toFixed(2) },
+      walk:{ frame:curFrameId, walkTime:+player.walkTime.toFixed(3) },
+      cam:{ x:Math.round(cam.x), y:Math.round(cam.y) },
       audio:(typeof AUDIO!=="undefined")? AUDIO.info() : null };
   }
 };
