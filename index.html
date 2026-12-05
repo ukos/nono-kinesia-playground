@@ -67,7 +67,6 @@
   </div>
   <div class="col-side">
     <div class="side-main">
-      <div class="note">念動力に覚醒した王女ユイのメトロイドヴァニア（試作）<br>キーボード： ←→ 移動 / Space ジャンプ / Z プル / X プッシュ / C 剣 / E セーブ</div>
       <div class="menu">
         <button id="btn-new">はじめる</button>
         <button id="btn-continue">つづける</button>
@@ -75,7 +74,7 @@
         <button id="btn-del">セーブを消す</button>
       </div>
     </div>
-    <div class="ver">KINESIA v0.1.4</div>
+    <div class="ver">KINESIA v0.1.5</div>
   </div>
 </div>
 
@@ -99,7 +98,7 @@
 
 <script>
 "use strict";
-/* ================= KINESIA prototype v0.1.4 ================= */
+/* ================= KINESIA prototype v0.1.5 ================= */
 const TILE = 48;
 const WORLD_W = 64 * TILE, WORLD_H = 18 * TILE;
 const RANGE = 192;               // 念力の射程: 身長(約77px)の約2.5倍 = 4タイル相当
@@ -803,7 +802,7 @@ function drawHUD(){
     ctx.fillText("念動力： プル／プッシュ", 24, 61);
   }
   ctx.fillStyle="rgba(232,228,216,0.85)"; ctx.font="12px sans-serif"; ctx.textAlign="right";
-  ctx.fillText("KINESIA v0.1.4", 946, 524); ctx.textAlign="left";
+  ctx.fillText("KINESIA v0.1.5", 946, 524); ctx.textAlign="left";
   // toast
   if(G.toastT>0 && G.toast){
     ctx.font="16px sans-serif";
