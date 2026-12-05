@@ -67,7 +67,7 @@
     <button id="btn-sound">サウンド： ON</button>
     <button id="btn-del">セーブを消す</button>
   </div>
-  <div class="ver">KINESIA v0.1.2</div>
+  <div class="ver">KINESIA v0.1.3</div>
 </div>
 
 <div id="rotate-notice">
@@ -90,7 +90,7 @@
 
 <script>
 "use strict";
-/* ================= KINESIA prototype v0.1.2 ================= */
+/* ================= KINESIA prototype v0.1.3 ================= */
 const TILE = 48;
 const WORLD_W = 64 * TILE, WORLD_H = 18 * TILE;
 const RANGE = 192;               // 念力の射程: 身長(約77px)の約2.5倍 = 4タイル相当
@@ -550,7 +550,7 @@ function startGame(continueMode){
   if(continueMode){ const d=loadSaveData(); if(d) applySave(d); }
   document.getElementById("title").style.display="none";
   document.getElementById("btn-mute").classList.remove("hidden");
-  if(typeof AUDIO!=="undefined"){ AUDIO.ensure(); AUDIO.setTrack("court"); }
+  if(typeof AUDIO!=="undefined"){ if(!AUDIO.isMuted()) AUDIO.ensure(); AUDIO.setTrack("court"); }
   G.started=true; lastT=performance.now();
   toast(continueMode? "つづきから再開した" : "王宮の中庭 — まずは東の様子を見に行こう", 3.5);
 }
@@ -794,7 +794,7 @@ function drawHUD(){
     ctx.fillText("念動力： プル／プッシュ", 24, 61);
   }
   ctx.fillStyle="rgba(232,228,216,0.85)"; ctx.font="12px sans-serif"; ctx.textAlign="right";
-  ctx.fillText("KINESIA v0.1.2", 946, 524); ctx.textAlign="left";
+  ctx.fillText("KINESIA v0.1.3", 946, 524); ctx.textAlign="left";
   // toast
   if(G.toastT>0 && G.toast){
     ctx.font="16px sans-serif";
@@ -834,6 +834,7 @@ window.KINESIA = {
 const AUDIO = (() => {
   let ac=null, master=null, timer=null;
   let trackName="title", muted=false, notesScheduled=0;
+  let titleGatePassed=false;   // title tap gate (unified BGM-start spec)
   let absBeat=0, nextTime=0;
   try{ muted = localStorage.getItem("kinesia-muted")==="1"; }catch(e){}
   const mtof = m => 440*Math.pow(2,(m-69)/12);
@@ -961,6 +962,7 @@ const AUDIO = (() => {
   }
   function ensure(){
     if(ac){ tryResume(); return; }
+    if(muted) return;   // BGM off: never create a context — no sound at all
     const AC = window.AudioContext || window.webkitAudioContext;
     if(!AC) return;
     ac = new AC();
@@ -995,21 +997,38 @@ const AUDIO = (() => {
     if(s) s.textContent = "サウンド： " + (muted?"OFF":"ON");
     if(m) m.textContent = muted? "♪ OFF" : "♪ ON";
   }
-  /* Unlock on every gesture type: iOS Safari does not reliably treat
-     "pointerdown" as user activation for Web Audio (Chromium does, which is
-     why headless tests passed while real iPhones stayed silent). "touchend"
-     and "click" are the gestures WebKit accepts. ensure() is idempotent, so
-     duplicate firing is harmless. */
-  window.addEventListener("pointerdown", ensure);
-  window.addEventListener("touchend", ensure);
-  window.addEventListener("click", ensure);
-  window.addEventListener("keydown", ensure);
+  /* Unlock gestures (unified title-BGM spec, 2026-12-05): the AudioContext
+     is CREATED only inside click / touchend handlers — iOS Safari does not
+     reliably treat "pointerdown" as user activation for Web Audio, and no
+     context is created at load time. pointerdown / keydown may only RESUME
+     an existing context. ensure() is idempotent, so duplicate firing of the
+     creation gestures is harmless. */
+  window.addEventListener("touchend", ()=>ensure());
+  window.addEventListener("click", ()=>ensure());
+  window.addEventListener("pointerdown", tryResume);
+  window.addEventListener("keydown", tryResume);
   document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) tryResume(); });
+  /* Title gate (unified spec, 2026-12-05): while the title screen is up and
+     BGM is ON, the FIRST tap anywhere — even on the "はじめる" button —
+     only starts the music; it never starts the game and never leaves the
+     title screen. The start buttons act from the SECOND tap on (the start
+     is effectively a double tap). When BGM is OFF there is no gate: the
+     buttons act on the first tap and no music plays. The capture-phase
+     listener runs before the buttons' own handlers, and swallowing the
+     first click is what holds the game back. */
+  window.addEventListener("click", (e)=>{
+    if(muted) return;
+    const t=document.getElementById("title");
+    if(!t || getComputedStyle(t).display==="none") return;
+    ensure();
+    if(!titleGatePassed){ titleGatePassed=true; e.stopPropagation(); e.preventDefault(); }
+  }, true);
   document.getElementById("btn-sound").addEventListener("click", ()=>{ ensure(); toggleMute(); });
   document.getElementById("btn-mute").addEventListener("click", ()=>{ ensure(); toggleMute(); });
   updateButtons();
   return { ensure, setTrack, toggleMute,
-    info(){ return { state: ac? ac.state : "none", track: trackName, notes: notesScheduled, muted }; },
+    isMuted(){ return muted; },
+    info(){ return { state: ac? ac.state : "none", track: trackName, notes: notesScheduled, muted, gateArmed: titleGatePassed }; },
     debug(){ const out={}; for(const k in TRACKS){ const tr=TRACKS[k];
       out[k]={ loop:tr.loop, melody:tr.melody, harmony:tr.harmony, bass:tr.bass, pad:tr.pad }; } return out; } };
 })();
